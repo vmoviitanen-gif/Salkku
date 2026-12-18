@@ -485,26 +485,48 @@ function openSettings() {
   st.edit = (localStorage.getItem("holdings") ? st.holdings : []).map(h=>({...h}));
   renderEditor(); show("settings","Asetukset");
 }
+// Helsingin pörssin yhtiöt nimihakua varten (toimii ilman Workerin hakua).
+const HE_LIST = [["Aktia","AKTIA.HE"],["Alma Media","ALMA.HE"],["Anora","ANORA.HE"],["Aspo","ASPO.HE"],["Atria","ATRAV.HE"],["CapMan","CAPMAN.HE"],["Cargotec","CARGO.HE"],["Citycon","CTY1S.HE"],["Digia","DIGIA.HE"],["Elisa","ELISA.HE"],["eQ","EQV1V.HE"],["Evli","EVLI.HE"],["Faron","FARON.HE"],["Finnair","FIA1S.HE"],["Fiskars","FSKRS.HE"],["Fortum","FORTUM.HE"],["F-Secure","FSECURE.HE"],["Harvia","HARVIA.HE"],["Hiab","HIAB.HE"],["HKFoods","HKFOODS.HE"],["Huhtamäki","HUH1V.HE"],["Incap","ICP1V.HE"],["Kalmar","KALMAR.HE"],["Kemira","KEMIRA.HE"],["Kesko B","KESKOB.HE"],["Kesko A","KESKOA.HE"],["Kojamo","KOJAMO.HE"],["Kone","KNEBV.HE"],["Konecranes","KCR.HE"],["Lassila & Tikanoja","LAT1V.HE"],["Mandatum","MANTA.HE"],["Marimekko","MARAS.HE"],["Metso","METSO.HE"],["Metsä Board B","METSB.HE"],["Neste","NESTE.HE"],["Nokia","NOKIA.HE"],["Nokian Renkaat","TYRES.HE"],["Nordea","NDA-FI.HE"],["Oma Säästöpankki","OMASP.HE"],["Orion B","ORNBV.HE"],["Orion A","ORNAV.HE"],["Outokumpu","OUT1V.HE"],["Pihlajalinna","PIHLIS.HE"],["Ponsse","PON1V.HE"],["Puuilo","PUUILO.HE"],["Qt Group","QTCOM.HE"],["Raisio","RAIVV.HE"],["Rapala","RAP1V.HE"],["Remedy","REMEDY.HE"],["Revenio","REVENIO.HE"],["Sampo","SAMPO.HE"],["Sanoma","SANOMA.HE"],["Scanfil","SCANFL.HE"],["Stockmann","STOCKA.HE"],["Stora Enso R","STERV.HE"],["Taaleri","TAALA.HE"],["Telia","TELIA1.HE"],["Terveystalo","TTALO.HE"],["Tietoevry","TIETO.HE"],["Tokmanni","TOKMAN.HE"],["Uponor","UPONOR.HE"],["UPM","UPM.HE"],["Vaisala","VAIAS.HE"],["Valmet","VALMT.HE"],["Verkkokauppa.com","VERK.HE"],["Wärtsilä","WRT1V.HE"],["YIT","YIT.HE"]];
 let searchT;
+function addFromSearch(sym) {
+  if (!st.edit.some(h=>h.s===sym)) st.edit.push({s:sym,q:0,c:0});
+  renderEditor(); $("searchResults").innerHTML=""; $("searchInput").value="";
+  const inp = document.querySelector(`#holdingEditor input[data-i="${st.edit.findIndex(h=>h.s===sym)}"][data-k="q"]`); if (inp) inp.focus();
+}
+function showResults(list) {
+  const seen = new Set(); list = list.filter(x=>!seen.has(x.sym) && seen.add(x.sym));
+  $("searchResults").innerHTML = list.map(x=>`<div data-sym="${esc(x.sym)}"><b>${esc(x.sym)}</b> <span class="mute small">${esc(x.name)}</span></div>`).join("")
+    || `<div class="mute small">Ei tuloksia. Voit kirjoittaa tunnuksen suoraan riville (esim. SAMPO.HE tai AAPL).</div>`;
+  document.querySelectorAll("[data-sym]").forEach(d => d.onclick = () => addFromSearch(d.dataset.sym));
+}
 $("searchInput").oninput = e => {
   clearTimeout(searchT); const q = e.target.value.trim();
   if (q.length<2) { $("searchResults").innerHTML=""; return; }
+  const norm = t => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  const nq = norm(q);
+  const local = HE_LIST.filter(([n,t])=>norm(n).includes(nq) || norm(t).startsWith(nq)).map(([n,t])=>({sym:t,name:n+" · Helsinki"}));
+  const guess = /^[A-Za-z0-9.\-=^]{1,12}$/.test(q) ? [{sym:q.toUpperCase(),name:"lisää tunnuksella"}] : [];
+  showResults(local.concat(guess));
   searchT = setTimeout(async () => {
-    const w = $("workerUrl").value.trim();
-    if (!w) { $("searchResults").innerHTML = `<div class="mute small">Lisää ensin Workerin osoite.</div>`; return; }
+    const w = ($("workerUrl").value.trim() || st.worker).replace(/\/+$/,"");
+    if (!w) return;
     try {
-      const r = await fetch(w.replace(/\/+$/,"")+"/search?q="+encodeURIComponent(q)); const j = await r.json();
-      const list = (j.quotes||[]).filter(x=>x.quoteType==="EQUITY"||x.quoteType==="ETF");
-      list.sort((a,b)=>(b.symbol.endsWith(".HE"))-(a.symbol.endsWith(".HE")));
-      $("searchResults").innerHTML = list.map(x=>`<div data-sym="${esc(x.symbol)}"><b>${esc(x.symbol)}</b> <span class="mute small">${esc(x.longname||x.shortname||"")} · ${esc(x.exchDisp||"")}</span></div>`).join("") || `<div class="mute small">Ei tuloksia.</div>`;
-      document.querySelectorAll("[data-sym]").forEach(d => d.onclick = () => { st.edit.push({s:d.dataset.sym,q:0,c:0}); renderEditor(); $("searchResults").innerHTML=""; $("searchInput").value=""; });
-    } catch(err) { $("searchResults").innerHTML = `<div class="mute small">Haku epäonnistui: ${esc(err.message)}</div>`; }
+      const r = await fetch(w+"/search?q="+encodeURIComponent(q)); if (!r.ok) return;
+      const j = await r.json();
+      const remote = (j.quotes||[]).filter(x=>x.symbol && (x.quoteType==="EQUITY"||x.quoteType==="ETF"))
+        .map(x=>({sym:x.symbol,name:(x.longname||x.shortname||"")+(x.exchDisp?" · "+x.exchDisp:"")}));
+      if ($("searchInput").value.trim()!==q) return;
+      remote.sort((a,b)=>(b.sym.endsWith(".HE"))-(a.sym.endsWith(".HE")));
+      showResults(local.concat(remote, guess));
+    } catch(err) { /* Workerissa ei ole hakua: paikallinen lista riittää */ }
   }, 350);
 };
 $("addRowBtn").onclick = () => { st.edit.push({s:"",q:0,c:0}); renderEditor(); };
 $("saveBtn").onclick = () => {
   st.worker = $("workerUrl").value.trim(); st.inderes = $("inderesUrl").value.trim() || DEFAULT_INDERES;
   localStorage.setItem("worker", st.worker); localStorage.setItem("inderes", st.inderes);
+  document.querySelectorAll("#holdingEditor input").forEach(inp => { const h = st.edit[inp.dataset.i]; const k = inp.dataset.k;
+    h[k] = k==="s" ? inp.value.trim().toUpperCase() : parseFloat(inp.value.replace(",",".")) || 0; });
   const hs = st.edit.filter(h=>h.s);
   if (hs.length) { st.holdings = hs; localStorage.setItem("holdings", JSON.stringify(hs)); }
   else { localStorage.removeItem("holdings"); st.holdings = DEMO; }

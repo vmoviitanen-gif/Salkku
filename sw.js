@@ -1,5 +1,5 @@
 // Salkkuseuranta – service worker: sovellus aukeaa myös ilman verkkoa, kurssit haetaan aina verkosta.
-const CACHE = "salkku-v2";
+const CACHE = "salkku-v3";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon.svg"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", e => {
