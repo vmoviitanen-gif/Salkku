@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<title>Salkkuseuranta</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root{--bg:#0f1115;--card:#181b22;--line:#262a33;--text:#e8eaf0;--mute:#8b91a1;--up:#2fbf71;--down:#e5534b;--accent:#4c8dff;--warn:#e0a526}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+header{position:sticky;top:0;z-index:5;background:var(--bg);display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;border-bottom:1px solid var(--line)}
+header h1{font-size:17px;margin:0;flex:1}
+button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.icon{padding:6px 10px;font-size:18px;line-height:1}
+input,select{font:inherit;color:var(--text);background:#0b0d11;border:1px solid var(--line);border-radius:10px;padding:9px 10px;width:100%}
+main{padding:12px 12px calc(env(safe-area-inset-bottom) + 24px);max-width:720px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.card h2{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);margin:0 0 10px;font-weight:600}
+.big{font-size:30px;font-weight:700;letter-spacing:-.01em}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.mute{color:var(--mute)}.small{font-size:12.5px}
+.up{color:var(--up)}.down{color:var(--down)}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.kpi .l{font-size:12px;color:var(--mute)}.kpi .v{font-size:16px;font-weight:600}
+.alloc{display:flex;height:10px;border-radius:6px;overflow:hidden;margin:12px 0 6px;gap:2px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mute)}
+.legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px}
+.hold{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:12px 2px;border-top:1px solid var(--line);cursor:pointer}
+.hold:first-of-type{border-top:0}
+.hold .n{font-weight:600}.hold .p{text-align:right;font-weight:600;transition:background .6s;border-radius:6px;padding:0 4px}
+.hold .s{font-size:12.5px;color:var(--mute)}.hold .r{text-align:right;font-size:12.5px}
+.flash-up{background:rgba(47,191,113,.28)}.flash-down{background:rgba(229,83,75,.28)}
+.pill{display:inline-block;font-size:11.5px;padding:1px 7px;border-radius:20px;border:1px solid var(--line);color:var(--mute)}
+.pill.up{border-color:rgba(47,191,113,.5);color:var(--up)}.pill.down{border-color:rgba(229,83,75,.5);color:var(--down)}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th,td{padding:7px 4px;text-align:right;border-top:1px solid var(--line)}
+th{color:var(--mute);font-weight:500;font-size:12px;border-top:0}
+th:first-child,td:first-child{text-align:left}
+tr.me td{font-weight:700}
+.bar{height:8px;background:#0b0d11;border-radius:5px;position:relative;margin:8px 0 4px}
+.bar .dot{position:absolute;top:-3px;width:14px;height:14px;border-radius:50%;background:var(--accent);transform:translateX(-50%)}
+.recbar{display:flex;height:22px;border-radius:6px;overflow:hidden;margin:6px 0}
+.recbar div{display:flex;align-items:center;justify-content:center;font-size:11.5px;color:#fff;font-weight:600}
+.gauge{height:10px;border-radius:6px;background:linear-gradient(90deg,var(--down),#555 50%,var(--up));position:relative;margin:10px 0 4px}
+.gauge .dot{position:absolute;top:-4px;width:18px;height:18px;border-radius:50%;background:#fff;border:3px solid var(--bg);transform:translateX(-50%)}
+.banner{background:rgba(224,165,38,.12);border:1px solid rgba(224,165,38,.4);color:#f1c76a;border-radius:12px;padding:10px 12px;font-size:13px;margin-bottom:12px}
+.err{background:rgba(229,83,75,.12);border-color:rgba(229,83,75,.4);color:#f19a94}
+.hidden{display:none!important}
+.field{margin-bottom:10px}.field label{display:block;font-size:12.5px;color:var(--mute);margin-bottom:4px}
+.hl{display:grid;grid-template-columns:1.4fr 1fr 1fr auto;gap:6px;align-items:center;margin-bottom:6px}
+.results div{padding:8px;border-bottom:1px solid var(--line);cursor:pointer}
+svg text{fill:var(--mute);font-size:10px}
+a{color:var(--accent)}
+.foot{font-size:11.5px;color:var(--mute);text-align:center;margin-top:16px}
+</style>
+</head>
+<body>
+<header>
+  <button class="icon hidden" id="backBtn" aria-label="Takaisin">‹</button>
+  <h1 id="title">Salkkuseuranta</h1>
+  <span class="small mute" id="updated"></span>
+  <button class="icon" id="refreshBtn" aria-label="Päivitä">⟳</button>
+  <button class="icon" id="settingsBtn" aria-label="Asetukset">⚙</button>
+</header>
+<main>
+  <div id="banner" class="banner hidden"></div>
+
+  <!-- Etusivu -->
+  <section id="home">
+    <div class="card">
+      <div class="mute small">Salkun arvo</div>
+      <div class="big" id="totalValue">–</div>
+      <div class="kpis">
+        <div class="kpi"><div class="l">Päivän muutos</div><div class="v" id="dayChange">–</div></div>
+        <div class="kpi"><div class="l">Kokonaistuotto</div><div class="v" id="totalReturn">–</div></div>
+      </div>
+      <div class="alloc" id="alloc"></div>
+      <div class="legend" id="legend"></div>
+    </div>
+    <div class="card">
+      <h2>Osakkeet</h2>
+      <div id="holdings"></div>
+    </div>
+    <div class="card" id="inderesCard">
+      <h2>Inderes</h2>
+      <div class="small mute" style="margin-bottom:8px">Inderesin suositukset ja tavoitehinnat omille osakkeillesi Clauden sisällä (vaatii Inderes Premiumin).</div>
+      <a id="inderesLink" href="#" target="_blank" rel="noopener"><button style="width:100%">Avaa Inderes-suositukset</button></a>
+    </div>
+  </section>
+
+  <!-- Osakkeen tiedot -->
+  <section id="detail" class="hidden"></section>
+
+  <!-- Asetukset -->
+  <section id="settings" class="hidden">
+    <div class="card">
+      <h2>Välityspalvelu</h2>
+      <div class="field"><label>Cloudflare Workerin osoite</label>
+        <input id="workerUrl" placeholder="https://salkku.nimesi.workers.dev" inputmode="url" autocapitalize="off"></div>
+      <div class="field"><label>Inderes-näkymän osoite</label>
+        <input id="inderesUrl" inputmode="url" autocapitalize="off"></div>
+    </div>
+    <div class="card">
+      <h2>Omat osakkeet</h2>
+      <div class="field"><label>Hae osaketta nimellä (esim. Sampo, Nokia, Apple)</label>
+        <input id="searchInput" placeholder="Hae…" autocapitalize="off"></div>
+      <div class="results" id="searchResults"></div>
+      <div class="hl small mute" style="margin-top:10px"><span>Tunnus</span><span>Kpl</span><span>Hankintahinta</span><span></span></div>
+      <div id="holdingEditor"></div>
+      <button id="addRowBtn" style="margin-top:6px">+ Lisää rivi käsin</button>
+      <div class="small mute" style="margin-top:8px">Hankintahinta on osakekohtainen keskihinta osakkeen omassa valuutassa (Helsinki €, USA $). Helsingin osakkeiden tunnus päättyy .HE, esim. SAMPO.HE.</div>
+    </div>
+    <button class="primary" id="saveBtn" style="width:100%">Tallenna</button>
+    <div class="foot">Tiedot tallentuvat vain tähän puhelimeen.</div>
+  </section>
+
+  <div class="foot" id="footNote">Kurssit: Yahoo Finance, viive voi olla muutamia minuutteja. Suunta on laskelma toteutuneesta kurssikehityksestä, ei ennuste eikä sijoitusneuvontaa.</div>
+</main>
+
+<script>
+"use strict";
+// ---------- Asetukset ja tila ----------
+const DEFAULT_INDERES = "https://claude.ai/artifact/6JH94v9VTwfjAUksQjc4w5";
+const DEMO = [
+  { s: "SAMPO.HE", q: 400, c: 9.2 },
+  { s: "NDA-FI.HE", q: 250, c: 11.5 },
+  { s: "UPM.HE", q: 120, c: 27.0 },
+  { s: "KNEBV.HE", q: 60, c: 46.0 },
+  { s: "AAPL", q: 20, c: 170 },
+];
+const COLORS = ["#4c8dff","#2fbf71","#e0a526","#b36bff","#ff7a59","#2ec4d6","#e45c9b","#9aa36b","#7d8cff","#c9a27e"];
+
+// Helsingin pörssin vertailuryhmät Yahoon toimialan (sector) mukaan.
+const PEERS_HE = {
+  "Financial Services": ["NDA-FI.HE","SAMPO.HE","MANTA.HE","AKTIA.HE","OMASP.HE","EQV1V.HE","CAPMAN.HE","EVLI.HE"],
+  "Industrials": ["KNEBV.HE","WRT1V.HE","KCR.HE","VALMT.HE","METSO.HE","CARGO.HE","KALMAR.HE","FIA1S.HE"],
+  "Basic Materials": ["UPM.HE","STERV.HE","OUT1V.HE","KEMIRA.HE","METSB.HE","HUH1V.HE"],
+  "Technology": ["NOKIA.HE","QTCOM.HE","TIETO.HE","VAIAS.HE","DIGIA.HE"],
+  "Communication Services": ["ELISA.HE","TELIA1.HE","SANOMA.HE","ALMA.HE","REMEDY.HE"],
+  "Energy": ["NESTE.HE","FORTUM.HE"],
+  "Utilities": ["FORTUM.HE","NESTE.HE"],
+  "Consumer Defensive": ["KESKOB.HE","TOKMAN.HE","ANORA.HE","RAIVV.HE","HKFOODS.HE"],
+  "Consumer Cyclical": ["HARVIA.HE","MARAS.HE","FSKRS.HE","PUUILO.HE","STOCKA.HE"],
+  "Healthcare": ["ORNBV.HE","PIHLIS.HE","REVENIO.HE","FARON.HE"],
+  "Real Estate": ["KOJAMO.HE","CTY1S.HE","YIT.HE"],
+};
+const PEERS_US = {
+  "Technology": ["AAPL","MSFT","NVDA","AVGO","ORCL","AMD"],
+  "Communication Services": ["GOOGL","META","NFLX","DIS","T"],
+  "Consumer Cyclical": ["AMZN","TSLA","HD","MCD","NKE"],
+  "Consumer Defensive": ["KO","PEP","PG","WMT","COST"],
+  "Financial Services": ["JPM","BAC","V","MA","BRK-B"],
+  "Healthcare": ["LLY","JNJ","UNH","MRK","ABBV"],
+  "Industrials": ["GE","CAT","HON","UNP","BA"],
+  "Energy": ["XOM","CVX","COP","SLB"],
+  "Basic Materials": ["LIN","SHW","FCX","NEM"],
+  "Utilities": ["NEE","DUK","SO","D"],
+  "Real Estate": ["PLD","AMT","EQIX","O"],
+};
+const SECTOR_FI = {"Financial Services":"Rahoitus","Industrials":"Teollisuus","Basic Materials":"Perusmateriaalit","Technology":"Teknologia","Communication Services":"Viestintäpalvelut","Energy":"Energia","Utilities":"Yhteiskuntapalvelut","Consumer Defensive":"Päivittäistavarat","Consumer Cyclical":"Kulutustavarat","Healthcare":"Terveydenhuolto","Real Estate":"Kiinteistöt"};
+const REC_FI = {strong_buy:"Vahva osta",buy:"Osta",hold:"Pidä",underperform:"Alipaino",sell:"Myy",strong_sell:"Vahva myy",none:"–"};
+
+const st = {
+  worker: localStorage.getItem("worker") || "",
+  inderes: localStorage.getItem("inderes") || DEFAULT_INDERES,
+  holdings: JSON.parse(localStorage.getItem("holdings") || "null") || DEMO,
+  quotes: {},   // s -> {price, prev, cur, name, series}
+  fx: { USD: null },
+  view: "home",
+  current: null,
+};
+const demoMode = () => !st.worker;
+
+// ---------- Apufunktiot ----------
+const $ = id => document.getElementById(id);
+const nf = (d=2) => new Intl.NumberFormat("fi-FI",{minimumFractionDigits:d,maximumFractionDigits:d});
+const fmt = (v,d=2) => v==null||isNaN(v) ? "–" : nf(d).format(v);
+const pct = (v,d=2) => v==null||isNaN(v) ? "–" : (v>0?"+":"")+nf(d).format(v)+" %";
+const cls = v => v>0 ? "up" : v<0 ? "down" : "";
+const curSym = c => c==="EUR"?"€":c==="USD"?"$":(c||"");
+const money = (v,c,d=2) => v==null||isNaN(v) ? "–" : fmt(v,d)+" "+curSym(c);
+const esc = s => String(s??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+const raw = x => x && typeof x==="object" ? x.raw : x;
+
+function showBanner(text, err) {
+  const b = $("banner");
+  if (!text) { b.classList.add("hidden"); return; }
+  b.innerHTML = text; b.className = "banner" + (err ? " err" : "");
+}
+
+async function api(path) {
+  const base = st.worker.replace(/\/+$/,"");
+  const r = await fetch(base + path, { cache: "no-store" });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
+}
+
+// ---------- Esimerkkidata ----------
+function seeded(sym) { let h=0; for (const c of sym) h=(h*31+c.charCodeAt(0))>>>0; return () => (h=(h*1664525+1013904223)>>>0)/4294967296; }
+const DEMO_BASE = {"SAMPO.HE":10.2,"NDA-FI.HE":13.6,"UPM.HE":25.4,"KNEBV.HE":52.1,"AAPL":228,"MANTA.HE":5.9,"AKTIA.HE":10.1,"OMASP.HE":15.2,"EQV1V.HE":13.4,"CAPMAN.HE":1.9,"EVLI.HE":21.5,"WRT1V.HE":19.8,"KCR.HE":66,"VALMT.HE":30,"METSO.HE":11.2,"CARGO.HE":42,"KALMAR.HE":36,"FIA1S.HE":3.1,"STERV.HE":9.3,"OUT1V.HE":3.7,"KEMIRA.HE":20,"METSB.HE":3.4,"HUH1V.HE":32,"MSFT":420,"NVDA":140,"AVGO":230,"ORCL":180,"AMD":130};
+function demoChart(sym) {
+  const rnd = seeded(sym); const n = 252; const end = DEMO_BASE[sym] || 10+rnd()*40;
+  const drift = (rnd()-.4)*0.0012; let p = end/Math.exp(drift*n); const closes=[], ts=[];
+  const now = Math.floor(Date.now()/1000);
+  for (let i=0;i<n;i++){ p*=Math.exp(drift+(rnd()-.5)*0.03); closes.push(p); ts.push(now-(n-i)*86400*365/252); }
+  const k = end/closes[n-1]; for (let i=0;i<n;i++) closes[i]*=k;
+  const prev = closes[n-2];
+  const live = closes[n-1]*(1+(Math.random()-.5)*0.004);
+  return { price: live, prev, cur: sym.endsWith(".HE")?"EUR":"USD", name: sym.replace(".HE",""), ts, closes, adj: closes.slice(), hi52: Math.max(...closes), lo52: Math.min(...closes) };
+}
+function demoSummary(sym) {
+  const rnd = seeded(sym+"x");
+  const sector = sym.endsWith(".HE") ? (Object.entries(PEERS_HE).find(([k,v])=>v.includes(sym))||["Financial Services"])[0] : "Technology";
+  const t = {strongBuy:Math.floor(rnd()*5),buy:3+Math.floor(rnd()*7),hold:1+Math.floor(rnd()*6),sell:Math.floor(rnd()*2),strongSell:0};
+  const price = DEMO_BASE[sym]||20;
+  return { sector, industry: sector, pe: 10+rnd()*20, fpe: 9+rnd()*15, div: rnd()*0.06, beta: .4+rnd(), mcap: 1e9+rnd()*3e10,
+    recKey: "buy", recMean: 2.1, nAnalysts: t.strongBuy+t.buy+t.hold+t.sell, target: price*(1+rnd()*.25), targetHi: price*1.4, targetLo: price*.85,
+    trend: [{period:"0m",...t},{period:"-1m",...t},{period:"-2m",...t,buy:t.buy-1,hold:t.hold+1},{period:"-3m",...t,buy:t.buy-1,hold:t.hold+1}], name: sym };
+}
+
+// ---------- Yahoo-datan tulkinta ----------
+function parseChart(j) {
+  const r = j?.chart?.result?.[0]; if (!r) throw new Error(j?.chart?.error?.description || "Ei dataa");
+  const m = r.meta; const q = r.indicators?.quote?.[0] || {};
+  const adjRaw = r.indicators?.adjclose?.[0]?.adjclose;
+  const ts=[], closes=[], adj=[];
+  (r.timestamp||[]).forEach((t,i)=>{ const c=q.close?.[i]; if (c==null) return; ts.push(t); closes.push(c); adj.push(adjRaw?.[i] ?? c); });
+  const price = m.regularMarketPrice ?? closes[closes.length-1];
+  let prev;
+  if (m.regularMarketChangePercent != null && isFinite(m.regularMarketChangePercent)) prev = price/(1+m.regularMarketChangePercent/100);
+  else if (m.previousClose != null) prev = m.previousClose;
+  else {
+    const lastDay = new Date((ts[ts.length-1]||0)*1000).toDateString(), mtDay = new Date((m.regularMarketTime||0)*1000).toDateString();
+    prev = lastDay===mtDay ? closes[closes.length-2] : closes[closes.length-1];
+  }
+  return { price, prev, cur: m.currency, name: m.longName || m.shortName || m.symbol, ts, closes, adj,
+           hi52: m.fiftyTwoWeekHigh ?? Math.max(...closes), lo52: m.fiftyTwoWeekLow ?? Math.min(...closes),
+           dayHi: m.regularMarketDayHigh, dayLo: m.regularMarketDayLow, time: m.regularMarketTime };
+}
+function parseSummary(j) {
+  const r = j?.quoteSummary?.result?.[0]; if (!r) throw new Error("Ei dataa");
+  const ap=r.assetProfile||{}, sd=r.summaryDetail||{}, ks=r.defaultKeyStatistics||{}, fd=r.financialData||{}, pr=r.price||{};
+  return { sector: ap.sector, industry: ap.industry, name: pr.longName || pr.shortName,
+    pe: raw(sd.trailingPE), fpe: raw(sd.forwardPE) ?? raw(ks.forwardPE), div: raw(sd.dividendYield) ?? raw(sd.trailingAnnualDividendYield),
+    beta: raw(sd.beta) ?? raw(ks.beta), mcap: raw(sd.marketCap) ?? raw(pr.marketCap), pb: raw(ks.priceToBook),
+    recKey: fd.recommendationKey, recMean: raw(fd.recommendationMean), nAnalysts: raw(fd.numberOfAnalystOpinions),
+    target: raw(fd.targetMeanPrice), targetHi: raw(fd.targetHighPrice), targetLo: raw(fd.targetLowPrice),
+    trend: r.recommendationTrend?.trend || [],
+    changes: (r.upgradeDowngradeHistory?.history || []).slice(0,6) };
+}
+async function getChart(sym, range="1y") {
+  if (demoMode()) return demoChart(sym);
+  return parseChart(await api(`/chart?s=${encodeURIComponent(sym)}&range=${range}&interval=1d`));
+}
+const summaryCache = {};
+async function getSummary(sym) {
+  if (demoMode()) return demoSummary(sym);
+  const c = summaryCache[sym]; if (c && Date.now()-c.at < 30*60e3) return c.v;
+  const v = parseSummary(await api(`/summary?s=${encodeURIComponent(sym)}`));
+  summaryCache[sym] = { v, at: Date.now() }; return v;
+}
+
+// ---------- Laskenta ----------
+function retOver(adj, days) { const n=adj.length; if (n<=days) return null; return (adj[n-1]/adj[n-1-days]-1)*100; }
+function sma(arr, n) { if (arr.length<n) return null; let s=0; for (let i=arr.length-n;i<arr.length;i++) s+=arr[i]; return s/n; }
+function trend(q) {
+  const a = q.adj.slice(); if (a.length < 30) return null;
+  // Korvataan viimeinen päätöskurssi reaaliaikaisella (osinkokorjattuna samassa suhteessa).
+  const k = a[a.length-1]/q.closes[q.closes.length-1]; a[a.length-1] = q.price*k;
+  const r = { w: retOver(a,5), m: retOver(a,21), m3: retOver(a,63), m6: retOver(a,126), y: retOver(a,250) };
+  const ma50 = sma(a,50), ma200 = sma(a,200), p = a[a.length-1];
+  const clip = (v,s) => v==null ? 0 : Math.max(-1,Math.min(1,v/s));
+  let score = 0, w = 0;
+  [[r.w,4,.10],[r.m,8,.15],[r.m3,15,.20],[r.m6,22,.15],[r.y,30,.15]].forEach(([v,s,wt])=>{ if(v!=null){score+=clip(v,s)*wt; w+=wt;} });
+  if (ma50) { score += clip((p/ma50-1)*100,6)*.10; w+=.10; }
+  if (ma200) { score += clip((p/ma200-1)*100,12)*.15; w+=.15; }
+  score = Math.round(w ? score/w*100 : 0);
+  const label = score>=50?"Vahva nousutrendi":score>=15?"Nousutrendi":score>-15?"Sivuttaisliike":score>-50?"Laskutrendi":"Vahva laskutrendi";
+  let note = "";
+  if (r.m!=null && r.m6!=null) {
+    if (r.m>2 && r.m6<-5) note = "Lyhyellä aikavälillä kurssi on kääntynyt nousuun, vaikka pidempi trendi on laskeva.";
+    else if (r.m<-2 && r.m6>5) note = "Lyhyellä aikavälillä kurssi on kääntynyt laskuun, vaikka pidempi trendi on nouseva.";
+  }
+  if (ma50 && ma200) note += (note?" ":"") + (ma50>ma200 ? "50 päivän keskiarvo on 200 päivän keskiarvon yläpuolella." : "50 päivän keskiarvo on 200 päivän keskiarvon alapuolella.");
+  return { ...r, ma50: ma50 && ma50/k, ma200: ma200 && ma200/k, score, label, note };
+}
+const toEur = (v, cur) => cur==="EUR" ? v : cur==="USD" && st.fx.USD ? v/st.fx.USD : cur==="USD" ? null : v;
+
+// ---------- Päivitys ----------
+let busy = false;
+async function refresh() {
+  if (busy) return; busy = true;
+  $("refreshBtn").style.opacity = .4;
+  const errors = [];
+  try {
+    const syms = [...new Set(st.holdings.map(h=>h.s))];
+    const needUsd = syms.some(s=>!s.includes("."));
+    const jobs = syms.map(async s => {
+      try { const prevQ = st.quotes[s]; const q = await getChart(s); q.prevPrice = prevQ?.price; st.quotes[s] = q; }
+      catch(e) { errors.push(s+": "+e.message); }
+    });
+    if (needUsd || true) jobs.push((async()=>{ try { st.fx.USD = demoMode() ? 1.08 : (await getChart("EURUSD=X","5d")).price; } catch(e){} })());
+    await Promise.all(jobs);
+    if (demoMode()) showBanner("Esimerkkidata. Lisää <b>Asetuksiin</b> Cloudflare Workerin osoite ja omat osakkeesi, niin näet oikeat kurssit.");
+    else if (errors.length) showBanner("Osaa kursseista ei saatu: "+esc(errors.join(", ")), true);
+    else showBanner("");
+    $("updated").textContent = new Date().toLocaleTimeString("fi-FI",{hour:"2-digit",minute:"2-digit"});
+    renderHome();
+  } finally { busy = false; $("refreshBtn").style.opacity = 1; }
+}
+
+// ---------- Etusivu ----------
+function renderHome() {
+  let total=0, dayAbs=0, cost=0; const rows=[];
+  for (const h of st.holdings) {
+    const q = st.quotes[h.s]; if (!q) { rows.push({h}); continue; }
+    const val = toEur(q.price*h.q, q.cur), prevVal = toEur(q.prev*h.q, q.cur), c = h.c ? toEur(h.c*h.q, q.cur) : null;
+    if (val!=null) { total+=val; dayAbs+=val-prevVal; if (c!=null) cost+=c; }
+    rows.push({h,q,val,dayPct:(q.price/q.prev-1)*100,retPct:h.c?(q.price/h.c-1)*100:null, tr: trend(q)});
+  }
+  $("totalValue").textContent = money(total,"EUR");
+  const dayPct = total ? dayAbs/(total-dayAbs)*100 : 0;
+  $("dayChange").innerHTML = `<span class="${cls(dayAbs)}">${(dayAbs>0?"+":"")+money(dayAbs,"EUR")} (${pct(dayPct)})</span>`;
+  const costSum = rows.filter(r=>r.val!=null&&r.h.c).reduce((a,r)=>a+toEur(r.h.c*r.h.q,r.q.cur),0);
+  const valSum = rows.filter(r=>r.val!=null&&r.h.c).reduce((a,r)=>a+r.val,0);
+  $("totalReturn").innerHTML = costSum ? `<span class="${cls(valSum-costSum)}">${(valSum-costSum>0?"+":"")+money(valSum-costSum,"EUR")} (${pct((valSum/costSum-1)*100)})</span>` : "–";
+  const sorted = rows.filter(r=>r.val).sort((a,b)=>b.val-a.val);
+  $("alloc").innerHTML = sorted.map((r,i)=>`<div style="flex:${r.val};background:${COLORS[i%COLORS.length]}"></div>`).join("");
+  $("legend").innerHTML = sorted.map((r,i)=>`<span><i style="background:${COLORS[i%COLORS.length]}"></i>${esc(short(r.q.name,r.h.s))} ${fmt(r.val/total*100,0)} %</span>`).join("");
+  $("holdings").innerHTML = rows.map(r => {
+    if (!r.q) return `<div class="hold"><div class="n">${esc(r.h.s)}</div><div class="p mute">–</div><div class="s">Ei kurssia</div><div></div></div>`;
+    const flash = r.q.prevPrice!=null && r.q.prevPrice!==r.q.price ? (r.q.price>r.q.prevPrice?"flash-up":"flash-down") : "";
+    const tr = r.tr ? `<span class="pill ${r.tr.score>=15?"up":r.tr.score<=-15?"down":""}">${r.tr.label}</span>` : "";
+    return `<div class="hold" data-s="${esc(r.h.s)}">
+      <div class="n">${esc(short(r.q.name,r.h.s))} <span class="small mute">${esc(r.h.s)}</span></div>
+      <div class="p ${flash}">${money(r.q.price,r.q.cur)}</div>
+      <div class="s">${fmt(r.h.q,0)} kpl · ${money(r.val,"EUR",0)} ${tr}</div>
+      <div class="r"><span class="${cls(r.dayPct)}">${pct(r.dayPct)}</span>${r.retPct!=null?` · <span class="${cls(r.retPct)}">${pct(r.retPct,1)}</span>`:""}</div>
+    </div>`;
+  }).join("") + `<div class="small mute" style="margin-top:8px">Oikealla: päivän muutos · tuotto hankintahinnasta</div>`;
+  document.querySelectorAll(".hold[data-s]").forEach(el => el.onclick = () => openDetail(el.dataset.s));
+  setTimeout(()=>document.querySelectorAll(".flash-up,.flash-down").forEach(e=>e.classList.remove("flash-up","flash-down")),1200);
+  $("inderesLink").href = st.inderes;
+}
+function short(name, sym) { return (name||sym).replace(/\s+(Oyj|Abp|Plc|Corporation|Corp\.?|Inc\.?|Ltd\.?|A\/S|AB|ASA|Class [A-Z]|[A-Z])$/i,"").replace(/\s+(Oyj|Abp|Plc)\b.*$/i,"").trim(); }
+
+// ---------- Osakkeen tiedot ----------
+async function openDetail(sym) {
+  st.current = sym; show("detail", short(st.quotes[sym]?.name, sym));
+  const el = $("detail"); el.innerHTML = `<div class="card mute">Ladataan…</div>`;
+  const q = st.quotes[sym] || await getChart(sym).catch(()=>null);
+  if (!q) { el.innerHTML = `<div class="card err">Kurssia ei saatu.</div>`; return; }
+  const h = st.holdings.find(x=>x.s===sym); const tr = trend(q);
+  const dayPct = (q.price/q.prev-1)*100;
+  const pos52 = q.hi52>q.lo52 ? (q.price-q.lo52)/(q.hi52-q.lo52)*100 : 50;
+  el.innerHTML = `
+  <div class="card">
+    <div class="mute small">${esc(q.name)} · ${esc(sym)}</div>
+    <div class="row"><div class="big">${money(q.price,q.cur)}</div><div class="${cls(dayPct)}" style="font-weight:600">${pct(dayPct)}</div></div>
+    ${h ? `<div class="kpis">
+      <div class="kpi"><div class="l">Omistus</div><div class="v">${fmt(h.q,0)} kpl · ${money(toEur(q.price*h.q,q.cur),"EUR",0)}</div></div>
+      <div class="kpi"><div class="l">Tuotto</div><div class="v ${cls(q.price-h.c)}">${h.c?pct((q.price/h.c-1)*100,1)+" ("+money(toEur((q.price-h.c)*h.q,q.cur),"EUR",0)+")":"–"}</div></div></div>`:""}
+    <div id="chartBox" style="margin-top:12px">${chartSvg(q, tr)}</div>
+    <div class="small mute">12 kk kurssi (osinkokorjattu) · <span style="color:var(--warn)">— 50 pv keskiarvo</span></div>
+    <div style="margin-top:12px" class="small mute">52 viikon vaihteluväli</div>
+    <div class="bar"><div class="dot" style="left:${Math.max(0,Math.min(100,pos52))}%"></div></div>
+    <div class="row small mute"><span>${money(q.lo52,q.cur)}</span><span>${money(q.hi52,q.cur)}</span></div>
+    ${q.dayLo?`<div class="small mute" style="margin-top:6px">Päivän vaihteluväli ${money(q.dayLo,q.cur)} – ${money(q.dayHi,q.cur)}</div>`:""}
+    <div class="kpis" id="keyFigs"></div>
+  </div>
+  <div class="card">
+    <h2>Suunta</h2>
+    ${tr ? `<div class="row"><div style="font-size:19px;font-weight:700" class="${tr.score>=15?"up":tr.score<=-15?"down":""}">${tr.label}</div><div style="font-weight:700">${tr.score>0?"+":""}${tr.score}</div></div>
+    <div class="gauge"><div class="dot" style="left:${(tr.score+100)/2}%"></div></div>
+    <div class="row small mute"><span>−100</span><span>0</span><span>+100</span></div>
+    <table style="margin-top:8px"><tr><th>Viikko</th><th>Kuukausi</th><th>3 kk</th><th>6 kk</th><th>12 kk</th></tr>
+    <tr>${[tr.w,tr.m,tr.m3,tr.m6,tr.y].map(v=>`<td class="${cls(v)}" style="text-align:center">${pct(v,1)}</td>`).join("")}</tr></table>
+    <div class="small mute" style="margin-top:8px">${esc(tr.note)}</div>
+    <div class="small mute" style="margin-top:6px">Laskettu osinkokorjatusta kurssihistoriasta. Kuvaa tähänastista kehitystä, ei ennusta tulevaa.</div>` : `<div class="mute">Liian vähän kurssihistoriaa.</div>`}
+  </div>
+  <div class="card" id="peersCard"><h2>Toimialavertailu</h2><div class="mute small">Ladataan…</div></div>
+  <div class="card" id="analystCard"><h2>Analyytikot (Yahoo)</h2><div class="mute small">Ladataan…</div></div>`;
+  window.scrollTo(0,0);
+  let s = null;
+  try { s = await getSummary(sym); } catch(e) {
+    $("analystCard").innerHTML = `<h2>Analyytikot (Yahoo)</h2><div class="mute small">Tietoja ei saatu (${esc(e.message)}).</div>`;
+    $("peersCard").innerHTML = `<h2>Toimialavertailu</h2><div class="mute small">Toimialaa ei saatu.</div>`;
+  }
+  if (st.current !== sym) return;
+  if (s) { renderKeyFigs(s, q); renderAnalysts(s, q); renderPeers(sym, s, q); }
+}
+function renderKeyFigs(s, q) {
+  const big = v => v==null?"–":v>=1e9?fmt(v/1e9,1)+" mrd":fmt(v/1e6,0)+" milj.";
+  $("keyFigs").innerHTML = [
+    ["P/E", fmt(s.pe,1)], ["Ennuste-P/E", fmt(s.fpe,1)], ["Osinkotuotto", s.div!=null?fmt(s.div*100,1)+" %":"–"],
+    ["Beta", fmt(s.beta,2)], ["Markkina-arvo", big(s.mcap)+" "+curSym(q.cur)], ["Toimiala", esc(SECTOR_FI[s.sector]||s.sector||"–")],
+  ].map(([l,v])=>`<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div></div>`).join("");
+}
+function renderAnalysts(s, q) {
+  const t = s.trend.find(x=>x.period==="0m") || s.trend[0];
+  let html = `<h2>Analyytikot (Yahoo)</h2>`;
+  if (!t && !s.target) { $("analystCard").innerHTML = html + `<div class="mute small">Yahoolla ei ole analyytikkotietoja tästä osakkeesta. Katso Inderesin suositus Inderes-näkymästä.</div>`; return; }
+  if (s.recKey && s.recKey!=="none") html += `<div class="row"><div style="font-size:19px;font-weight:700">${REC_FI[s.recKey]||s.recKey}</div><div class="mute small">${s.nAnalysts||"?"} analyytikkoa</div></div>`;
+  if (s.target) { const up=(s.target/q.price-1)*100;
+    html += `<div class="kpis"><div class="kpi"><div class="l">Keskim. tavoitehinta</div><div class="v">${money(s.target,q.cur)}</div></div>
+    <div class="kpi"><div class="l">Nousuvara</div><div class="v ${cls(up)}">${pct(up,1)}</div></div></div>
+    ${s.targetLo?`<div class="small mute" style="margin-top:4px">Tavoitteet ${money(s.targetLo,q.cur)} – ${money(s.targetHi,q.cur)}</div>`:""}`; }
+  if (t) {
+    const parts=[["strongBuy","Vahva osta","#1f9d5a"],["buy","Osta","#2fbf71"],["hold","Pidä","#7b8190"],["sell","Myy","#e5534b"],["strongSell","Vahva myy","#b33a33"]];
+    const tot = parts.reduce((a,[k])=>a+(t[k]||0),0);
+    if (tot) {
+      html += `<div class="recbar" style="margin-top:12px">${parts.filter(([k])=>t[k]).map(([k,l,c])=>`<div style="flex:${t[k]};background:${c}">${t[k]}</div>`).join("")}</div>
+      <div class="legend">${parts.map(([k,l,c])=>`<span><i style="background:${c}"></i>${l} ${t[k]||0}</span>`).join("")}</div>`;
+      const months = s.trend.slice().reverse();
+      html += `<table style="margin-top:10px"><tr><th>Kuukausi</th><th>Osta</th><th>Pidä</th><th>Myy</th></tr>${months.map(m=>{
+        const lbl = m.period==="0m"?"Nyt":m.period.replace("-","−").replace("m"," kk sitten");
+        return `<tr><td>${lbl}</td><td>${(m.strongBuy||0)+(m.buy||0)}</td><td>${m.hold||0}</td><td>${(m.sell||0)+(m.strongSell||0)}</td></tr>`;}).join("")}</table>`;
+    }
+  }
+  html += `<div class="small mute" style="margin-top:8px">Suomalaisista yhtiöistä Yahoolla on usein vain osa analyytikoista. Inderesin suositus on Inderes-näkymässä.</div>`;
+  $("analystCard").innerHTML = html;
+}
+async function renderPeers(sym, s, q) {
+  const map = sym.endsWith(".HE") ? PEERS_HE : PEERS_US;
+  let peers = (map[s.sector] || []).filter(x=>x!==sym).slice(0,5);
+  const card = $("peersCard");
+  if (!peers.length) { card.innerHTML = `<h2>Toimialavertailu</h2><div class="mute small">Toimialalle ${esc(s.sector||"?")} ei ole vertailuryhmää.</div>`; return; }
+  const rowOf = (sy, c) => { const t = trend(c) || {}; return { sy, name: short(c.name, sy), d:(c.price/c.prev-1)*100, m3:t.m3, y:t.y }; };
+  const me = rowOf(sym, q);
+  const res = (await Promise.all(peers.map(p => getChart(p).then(c=>rowOf(p,c)).catch(()=>null)))).filter(Boolean);
+  if (st.current !== sym) return;
+  const all = [me, ...res];
+  const avg = k => { const v = res.map(r=>r[k]).filter(x=>x!=null); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : null; };
+  const a3 = avg("m3"), ay = avg("y");
+  let verdict = "";
+  if (me.y!=null && ay!=null) {
+    const diff = me.y - ay;
+    verdict = Math.abs(diff)<3 ? `12 kuukauden aikana ${esc(me.name)} on kehittynyt samaan tahtiin kuin toimialan muut yhtiöt.` :
+      `12 kuukauden aikana ${esc(me.name)} on pärjännyt toimialan keskiarvoa ${diff>0?"paremmin":"heikommin"} (${pct(diff,1).replace(" %"," %-yks.")}).`;
+  }
+  card.innerHTML = `<h2>Toimialavertailu · ${esc(SECTOR_FI[s.sector]||s.sector)}</h2>
+  <table><tr><th>Yhtiö</th><th>Tänään</th><th>3 kk</th><th>12 kk</th></tr>
+  ${all.map((r,i)=>`<tr class="${i===0?"me":""}"><td>${esc(r.name)}</td><td class="${cls(r.d)}">${pct(r.d,1)}</td><td class="${cls(r.m3)}">${pct(r.m3,1)}</td><td class="${cls(r.y)}">${pct(r.y,1)}</td></tr>`).join("")}
+  <tr><td class="mute">Muiden keskiarvo</td><td></td><td class="${cls(a3)}">${pct(a3,1)}</td><td class="${cls(ay)}">${pct(ay,1)}</td></tr></table>
+  <div class="small" style="margin-top:8px">${verdict}</div>
+  <div class="small mute" style="margin-top:4px">Tuotot osinkokorjattuja.</div>`;
+}
+function chartSvg(q, tr) {
+  const W=340,H=150,P=4; const a=q.adj, n=a.length; if (n<2) return "";
+  const k = a[n-1]/q.closes[n-1]; const ys = a.map(v=>v/k); ys[n-1]=q.price;
+  const ma = ys.map((_,i)=> i>=49 ? ys.slice(i-49,i+1).reduce((x,y)=>x+y,0)/50 : null);
+  const all = ys.concat(ma.filter(x=>x!=null)); const lo=Math.min(...all), hi=Math.max(...all);
+  const X=i=>P+i*(W-2*P)/(n-1), Y=v=>H-P-(v-lo)/(hi-lo||1)*(H-2*P);
+  const line = ys.map((v,i)=>(i?"L":"M")+X(i).toFixed(1)+","+Y(v).toFixed(1)).join("");
+  const maL = ma.map((v,i)=>v==null?"":((i===49?"M":"L")+X(i).toFixed(1)+","+Y(v).toFixed(1))).join("");
+  const col = ys[n-1]>=ys[0] ? "var(--up)" : "var(--down)";
+  return `<svg viewBox="0 0 ${W} ${H+14}" width="100%">
+    <path d="${line} L${X(n-1)},${H} L${X(0)},${H} Z" fill="${col}" opacity=".08"/>
+    <path d="${line}" fill="none" stroke="${col}" stroke-width="1.6"/>
+    <path d="${maL}" fill="none" stroke="var(--warn)" stroke-width="1" opacity=".9"/>
+    <text x="${P}" y="${H+12}">${new Date(q.ts[0]*1000).toLocaleDateString("fi-FI",{month:"short",year:"2-digit"})}</text>
+    <text x="${W-P}" y="${H+12}" text-anchor="end">nyt</text>
+    <text x="${W-P}" y="12" text-anchor="end">${fmt(hi,2)}</text><text x="${W-P}" y="${H-6}" text-anchor="end">${fmt(lo,2)}</text>
+  </svg>`;
+}
+
+// ---------- Asetukset ----------
+function renderEditor() {
+  $("holdingEditor").innerHTML = st.edit.map((h,i)=>`<div class="hl">
+    <input data-i="${i}" data-k="s" value="${esc(h.s)}" placeholder="SAMPO.HE" autocapitalize="characters">
+    <input data-i="${i}" data-k="q" value="${h.q??""}" inputmode="decimal" placeholder="0">
+    <input data-i="${i}" data-k="c" value="${h.c??""}" inputmode="decimal" placeholder="0,00">
+    <button class="icon" data-del="${i}" aria-label="Poista">×</button></div>`).join("");
+  document.querySelectorAll("#holdingEditor input").forEach(inp => inp.oninput = () => {
+    const h = st.edit[inp.dataset.i]; const k = inp.dataset.k;
+    h[k] = k==="s" ? inp.value.trim().toUpperCase() : parseFloat(inp.value.replace(",",".")) || 0; });
+  document.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { st.edit.splice(+b.dataset.del,1); renderEditor(); });
+}
+function openSettings() {
+  $("workerUrl").value = st.worker; $("inderesUrl").value = st.inderes;
+  st.edit = (localStorage.getItem("holdings") ? st.holdings : []).map(h=>({...h}));
+  renderEditor(); show("settings","Asetukset");
+}
+let searchT;
+$("searchInput").oninput = e => {
+  clearTimeout(searchT); const q = e.target.value.trim();
+  if (q.length<2) { $("searchResults").innerHTML=""; return; }
+  searchT = setTimeout(async () => {
+    const w = $("workerUrl").value.trim();
+    if (!w) { $("searchResults").innerHTML = `<div class="mute small">Lisää ensin Workerin osoite.</div>`; return; }
+    try {
+      const r = await fetch(w.replace(/\/+$/,"")+"/search?q="+encodeURIComponent(q)); const j = await r.json();
+      const list = (j.quotes||[]).filter(x=>x.quoteType==="EQUITY"||x.quoteType==="ETF");
+      list.sort((a,b)=>(b.symbol.endsWith(".HE"))-(a.symbol.endsWith(".HE")));
+      $("searchResults").innerHTML = list.map(x=>`<div data-sym="${esc(x.symbol)}"><b>${esc(x.symbol)}</b> <span class="mute small">${esc(x.longname||x.shortname||"")} · ${esc(x.exchDisp||"")}</span></div>`).join("") || `<div class="mute small">Ei tuloksia.</div>`;
+      document.querySelectorAll("[data-sym]").forEach(d => d.onclick = () => { st.edit.push({s:d.dataset.sym,q:0,c:0}); renderEditor(); $("searchResults").innerHTML=""; $("searchInput").value=""; });
+    } catch(err) { $("searchResults").innerHTML = `<div class="mute small">Haku epäonnistui: ${esc(err.message)}</div>`; }
+  }, 350);
+};
+$("addRowBtn").onclick = () => { st.edit.push({s:"",q:0,c:0}); renderEditor(); };
+$("saveBtn").onclick = () => {
+  st.worker = $("workerUrl").value.trim(); st.inderes = $("inderesUrl").value.trim() || DEFAULT_INDERES;
+  localStorage.setItem("worker", st.worker); localStorage.setItem("inderes", st.inderes);
+  const hs = st.edit.filter(h=>h.s);
+  if (hs.length) { st.holdings = hs; localStorage.setItem("holdings", JSON.stringify(hs)); }
+  else { localStorage.removeItem("holdings"); st.holdings = DEMO; }
+  st.quotes = {}; show("home"); refresh();
+};
+
+// ---------- Navigointi ----------
+function show(view, title) {
+  st.view = view; ["home","detail","settings"].forEach(v=>$(v).classList.toggle("hidden", v!==view));
+  $("backBtn").classList.toggle("hidden", view==="home");
+  $("title").textContent = title || "Salkkuseuranta";
+  if (view==="home") st.current = null;
+  if (history.state?.view !== view) history.pushState({view}, "");
+}
+window.onpopstate = e => { const v = e.state?.view || "home"; if (v==="home") { show("home"); renderHome(); } };
+$("backBtn").onclick = () => { show("home"); renderHome(); };
+$("settingsBtn").onclick = openSettings;
+$("refreshBtn").onclick = refresh;
+history.replaceState({view:"home"}, "");
+
+// Päivitys 20 sekunnin välein, kun sovellus on näkyvissä.
+setInterval(() => { if (document.visibilityState==="visible" && st.view!=="settings") refresh(); }, 20000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState==="visible") refresh(); });
+refresh();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script>
+</body>
+</html>
