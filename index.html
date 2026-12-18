@@ -125,6 +125,14 @@ a{color:var(--accent)}
 "use strict";
 // ---------- Asetukset ja tila ----------
 const DEFAULT_INDERES = "https://claude.ai/artifact/6JH94v9VTwfjAUksQjc4w5";
+// Yleisiä kirjoitusasuja, jotka korjataan Yahoon tunnuksiksi.
+const ALIASES = {NVIDIA:"NVDA",APPLE:"AAPL",MICROSOFT:"MSFT",TESLA:"TSLA",AMAZON:"AMZN",GOOGLE:"GOOGL",ALPHABET:"GOOGL",META:"META",SSAB:"SSABBH.HE",KAMUX:"KAMUX.HE",NOHO:"NOHO.HE",NORDEA:"NDA-FI.HE",KONE:"KNEBV.HE",ORION:"ORNBV.HE",KESKO:"KESKOB.HE",STORAENSO:"STERV.HE",WARTSILA:"WRT1V.HE",HUHTAMAKI:"HUH1V.HE",TIETOEVRY:"TIETO.HE",TELIA:"TELIA1.HE",METSABOARD:"METSB.HE",WITHSECURE:"WITH.HE"};
+function fixSym(s) {
+  const k = String(s).toUpperCase().normalize("NFD").replace(/[\u0300-\u036f\s]/g,"");
+  if (ALIASES[k]) return ALIASES[k];
+  if (!k.includes(".") && !k.includes("=") && HE_SET.has(k+".HE")) return k+".HE";
+  return s;
+}
 const DEMO = [
   { s: "SAMPO.HE", q: 400, c: 9.2 },
   { s: "NDA-FI.HE", q: 250, c: 11.5 },
@@ -192,11 +200,44 @@ function showBanner(text, err) {
   b.innerHTML = text; b.className = "banner" + (err ? " err" : "");
 }
 
+function workerBase(w) {
+  w = (w||"").trim(); if (!w) return "";
+  if (!/^https?:\/\//i.test(w)) w = "https://" + w;
+  try { return new URL(w).origin; } catch(e) { return w.replace(/\/+$/,""); }
+}
 async function api(path) {
-  const base = st.worker.replace(/\/+$/,"");
-  const r = await fetch(base + path, { cache: "no-store" });
+  const r = await fetch(workerBase(st.worker) + path, { cache: "no-store" });
   if (!r.ok) throw new Error("HTTP " + r.status);
   return r.json();
+}
+// Eri Worker-versiot käyttävät eri osoitemuotoja. Kokeillaan vuorotellen ja muistetaan toimiva.
+const CHART_PATTERNS = [
+  (s,r) => `/chart?s=${s}&range=${r}&interval=1d`,
+  (s,r) => `/chart?symbol=${s}&range=${r}&interval=1d`,
+  (s,r) => `/chart/${s}?range=${r}&interval=1d`,
+  (s,r) => `/v8/finance/chart/${s}?range=${r}&interval=1d`,
+  (s,r) => `/?s=${s}&range=${r}&interval=1d`,
+  (s,r) => `/?symbol=${s}&range=${r}&interval=1d`,
+  (s,r) => `/quote?s=${s}&range=${r}&interval=1d`,
+];
+let chartPat = +(localStorage.getItem("chartPat") ?? -1);
+let patSearch = null;
+async function chartJson(sym, range) {
+  const s = encodeURIComponent(sym);
+  if (chartPat >= 0) {
+    try { return await api(CHART_PATTERNS[chartPat](s, range)); }
+    catch(e) { if (e.message !== "HTTP 404") throw e; }
+  }
+  // Etsitään toimiva muoto EUR/USD-kurssilla, joka on aina olemassa.
+  if (!patSearch) patSearch = (async () => {
+    for (let i = 0; i < CHART_PATTERNS.length; i++) {
+      try { const j = await api(CHART_PATTERNS[i]("EURUSD%3DX", "5d")); if (j?.chart?.result) { chartPat = i; localStorage.setItem("chartPat", i); return i; } } catch(e) {}
+    }
+    return -1;
+  })().finally(() => setTimeout(() => patSearch = null, 60000));
+  const i = await patSearch;
+  if (i < 0) throw new Error("Worker ei vastaa (tarkista osoite)");
+  return api(CHART_PATTERNS[i](s, range));
 }
 
 // ---------- Esimerkkidata ----------
@@ -254,13 +295,13 @@ function parseSummary(j) {
 }
 async function getChart(sym, range="1y") {
   if (demoMode()) return demoChart(sym);
-  return parseChart(await api(`/chart?s=${encodeURIComponent(sym)}&range=${range}&interval=1d`));
+  return parseChart(await chartJson(fixSym(sym), range));
 }
 const summaryCache = {};
 async function getSummary(sym) {
   if (demoMode()) return demoSummary(sym);
   const c = summaryCache[sym]; if (c && Date.now()-c.at < 30*60e3) return c.v;
-  const v = parseSummary(await api(`/summary?s=${encodeURIComponent(sym)}`));
+  const v = parseSummary(await api(`/summary?s=${encodeURIComponent(fixSym(sym))}`));
   summaryCache[sym] = { v, at: Date.now() }; return v;
 }
 
@@ -486,7 +527,8 @@ function openSettings() {
   renderEditor(); show("settings","Asetukset");
 }
 // Helsingin pörssin yhtiöt nimihakua varten (toimii ilman Workerin hakua).
-const HE_LIST = [["Aktia","AKTIA.HE"],["Alma Media","ALMA.HE"],["Anora","ANORA.HE"],["Aspo","ASPO.HE"],["Atria","ATRAV.HE"],["CapMan","CAPMAN.HE"],["Cargotec","CARGO.HE"],["Citycon","CTY1S.HE"],["Digia","DIGIA.HE"],["Elisa","ELISA.HE"],["eQ","EQV1V.HE"],["Evli","EVLI.HE"],["Faron","FARON.HE"],["Finnair","FIA1S.HE"],["Fiskars","FSKRS.HE"],["Fortum","FORTUM.HE"],["F-Secure","FSECURE.HE"],["Harvia","HARVIA.HE"],["Hiab","HIAB.HE"],["HKFoods","HKFOODS.HE"],["Huhtamäki","HUH1V.HE"],["Incap","ICP1V.HE"],["Kalmar","KALMAR.HE"],["Kemira","KEMIRA.HE"],["Kesko B","KESKOB.HE"],["Kesko A","KESKOA.HE"],["Kojamo","KOJAMO.HE"],["Kone","KNEBV.HE"],["Konecranes","KCR.HE"],["Lassila & Tikanoja","LAT1V.HE"],["Mandatum","MANTA.HE"],["Marimekko","MARAS.HE"],["Metso","METSO.HE"],["Metsä Board B","METSB.HE"],["Neste","NESTE.HE"],["Nokia","NOKIA.HE"],["Nokian Renkaat","TYRES.HE"],["Nordea","NDA-FI.HE"],["Oma Säästöpankki","OMASP.HE"],["Orion B","ORNBV.HE"],["Orion A","ORNAV.HE"],["Outokumpu","OUT1V.HE"],["Pihlajalinna","PIHLIS.HE"],["Ponsse","PON1V.HE"],["Puuilo","PUUILO.HE"],["Qt Group","QTCOM.HE"],["Raisio","RAIVV.HE"],["Rapala","RAP1V.HE"],["Remedy","REMEDY.HE"],["Revenio","REVENIO.HE"],["Sampo","SAMPO.HE"],["Sanoma","SANOMA.HE"],["Scanfil","SCANFL.HE"],["Stockmann","STOCKA.HE"],["Stora Enso R","STERV.HE"],["Taaleri","TAALA.HE"],["Telia","TELIA1.HE"],["Terveystalo","TTALO.HE"],["Tietoevry","TIETO.HE"],["Tokmanni","TOKMAN.HE"],["Uponor","UPONOR.HE"],["UPM","UPM.HE"],["Vaisala","VAIAS.HE"],["Valmet","VALMT.HE"],["Verkkokauppa.com","VERK.HE"],["Wärtsilä","WRT1V.HE"],["YIT","YIT.HE"]];
+const HE_LIST = [["Aktia","AKTIA.HE"],["Alma Media","ALMA.HE"],["Anora","ANORA.HE"],["Aspo","ASPO.HE"],["Atria","ATRAV.HE"],["CapMan","CAPMAN.HE"],["Cargotec","CARGO.HE"],["Citycon","CTY1S.HE"],["Digia","DIGIA.HE"],["Elisa","ELISA.HE"],["eQ","EQV1V.HE"],["Evli","EVLI.HE"],["Faron","FARON.HE"],["Finnair","FIA1S.HE"],["Fiskars","FSKRS.HE"],["Fortum","FORTUM.HE"],["F-Secure","FSECURE.HE"],["Harvia","HARVIA.HE"],["Hiab","HIAB.HE"],["HKFoods","HKFOODS.HE"],["Huhtamäki","HUH1V.HE"],["Incap","ICP1V.HE"],["Kalmar","KALMAR.HE"],["Kamux","KAMUX.HE"],["Noho Partners","NOHO.HE"],["SSAB B","SSABBH.HE"],["SSAB A","SSABAH.HE"],["WithSecure","WITH.HE"],["Wulff","WUF1V.HE"],["Musti","MUSTI.HE"],["Enento","ENENTO.HE"],["Gofore","GOFORE.HE"],["Vincit","VINCIT.HE"],["Detection Technology","DETEC.HE"],["Exel Composites","EXL1V.HE"],["Lindex","LINDEX.HE"],["Tecnotree","TEM1V.HE"],["Nanoform","NANOFH.HE"],["Sitowise","SITOWS.HE"],["Administer","ADMIN.HE"],["Kemira","KEMIRA.HE"],["Kesko B","KESKOB.HE"],["Kesko A","KESKOA.HE"],["Kojamo","KOJAMO.HE"],["Kone","KNEBV.HE"],["Konecranes","KCR.HE"],["Lassila & Tikanoja","LAT1V.HE"],["Mandatum","MANTA.HE"],["Marimekko","MARAS.HE"],["Metso","METSO.HE"],["Metsä Board B","METSB.HE"],["Neste","NESTE.HE"],["Nokia","NOKIA.HE"],["Nokian Renkaat","TYRES.HE"],["Nordea","NDA-FI.HE"],["Oma Säästöpankki","OMASP.HE"],["Orion B","ORNBV.HE"],["Orion A","ORNAV.HE"],["Outokumpu","OUT1V.HE"],["Pihlajalinna","PIHLIS.HE"],["Ponsse","PON1V.HE"],["Puuilo","PUUILO.HE"],["Qt Group","QTCOM.HE"],["Raisio","RAIVV.HE"],["Rapala","RAP1V.HE"],["Remedy","REMEDY.HE"],["Revenio","REVENIO.HE"],["Sampo","SAMPO.HE"],["Sanoma","SANOMA.HE"],["Scanfil","SCANFL.HE"],["Stockmann","STOCKA.HE"],["Stora Enso R","STERV.HE"],["Taaleri","TAALA.HE"],["Telia","TELIA1.HE"],["Terveystalo","TTALO.HE"],["Tietoevry","TIETO.HE"],["Tokmanni","TOKMAN.HE"],["Uponor","UPONOR.HE"],["UPM","UPM.HE"],["Vaisala","VAIAS.HE"],["Valmet","VALMT.HE"],["Verkkokauppa.com","VERK.HE"],["Wärtsilä","WRT1V.HE"],["YIT","YIT.HE"]];
+const HE_SET = new Set(HE_LIST.map(x=>x[1]));
 let searchT;
 function addFromSearch(sym) {
   if (!st.edit.some(h=>h.s===sym)) st.edit.push({s:sym,q:0,c:0});
@@ -524,9 +566,10 @@ $("searchInput").oninput = e => {
 $("addRowBtn").onclick = () => { st.edit.push({s:"",q:0,c:0}); renderEditor(); };
 $("saveBtn").onclick = () => {
   st.worker = $("workerUrl").value.trim(); st.inderes = $("inderesUrl").value.trim() || DEFAULT_INDERES;
-  localStorage.setItem("worker", st.worker); localStorage.setItem("inderes", st.inderes);
+  st.worker = workerBase(st.worker); localStorage.setItem("worker", st.worker); localStorage.removeItem("chartPat"); chartPat = -1; localStorage.setItem("inderes", st.inderes);
   document.querySelectorAll("#holdingEditor input").forEach(inp => { const h = st.edit[inp.dataset.i]; const k = inp.dataset.k;
     h[k] = k==="s" ? inp.value.trim().toUpperCase() : parseFloat(inp.value.replace(",",".")) || 0; });
+  st.edit.forEach(h=>{ if (h.s) h.s = fixSym(h.s); });
   const hs = st.edit.filter(h=>h.s);
   if (hs.length) { st.holdings = hs; localStorage.setItem("holdings", JSON.stringify(hs)); }
   else { localStorage.removeItem("holdings"); st.holdings = DEMO; }
