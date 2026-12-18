@@ -205,10 +205,25 @@ function workerBase(w) {
   if (!/^https?:\/\//i.test(w)) w = "https://" + w;
   try { return new URL(w).origin; } catch(e) { return w.replace(/\/+$/,""); }
 }
-async function api(path) {
-  const r = await fetch(workerBase(st.worker) + path, { cache: "no-store" });
-  if (!r.ok) throw new Error("HTTP " + r.status);
-  return r.json();
+let active = 0; const waiting = [];
+async function slot(fn) {
+  if (active >= 4) await new Promise(res => waiting.push(res));
+  active++;
+  try { return await fn(); } finally { active--; const n = waiting.shift(); if (n) n(); }
+}
+async function api(path, tries = 3) {
+  for (let t = 1; ; t++) {
+    try {
+      return await slot(async () => {
+        const r = await fetch(workerBase(st.worker) + path, { cache: "no-store" });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      });
+    } catch (e) {
+      if (t >= tries || e.message === "HTTP 404") throw e;
+      await new Promise(res => setTimeout(res, 800 * t));
+    }
+  }
 }
 // Eri Worker-versiot käyttävät eri osoitemuotoja. Kokeillaan vuorotellen ja muistetaan toimiva.
 const CHART_PATTERNS = [
@@ -226,12 +241,12 @@ async function chartJson(sym, range) {
   const s = encodeURIComponent(sym);
   if (chartPat >= 0) {
     try { return await api(CHART_PATTERNS[chartPat](s, range)); }
-    catch(e) { if (e.message !== "HTTP 404") throw e; }
+    catch(e) { if (e.message !== "HTTP 404" || localStorage.getItem("chartPatOk")) throw e; }
   }
   // Etsitään toimiva muoto EUR/USD-kurssilla, joka on aina olemassa.
   if (!patSearch) patSearch = (async () => {
     for (let i = 0; i < CHART_PATTERNS.length; i++) {
-      try { const j = await api(CHART_PATTERNS[i]("EURUSD%3DX", "5d")); if (j?.chart?.result) { chartPat = i; localStorage.setItem("chartPat", i); return i; } } catch(e) {}
+      try { const j = await api(CHART_PATTERNS[i]("EURUSD%3DX", "5d")); if (j?.chart?.result) { chartPat = i; localStorage.setItem("chartPat", i); localStorage.setItem("chartPatOk", "1"); return i; } } catch(e) {}
     }
     return -1;
   })().finally(() => setTimeout(() => patSearch = null, 60000));
@@ -342,7 +357,7 @@ async function refresh() {
     const needUsd = syms.some(s=>!s.includes("."));
     const jobs = syms.map(async s => {
       try { const prevQ = st.quotes[s]; const q = await getChart(s); q.prevPrice = prevQ?.price; st.quotes[s] = q; }
-      catch(e) { errors.push(s+": "+e.message); }
+      catch(e) { if (!st.quotes[s]) errors.push(s+": "+e.message); }
     });
     if (needUsd || true) jobs.push((async()=>{ try { st.fx.USD = demoMode() ? 1.08 : (await getChart("EURUSD=X","5d")).price; } catch(e){} })());
     await Promise.all(jobs);
@@ -566,7 +581,7 @@ $("searchInput").oninput = e => {
 $("addRowBtn").onclick = () => { st.edit.push({s:"",q:0,c:0}); renderEditor(); };
 $("saveBtn").onclick = () => {
   st.worker = $("workerUrl").value.trim(); st.inderes = $("inderesUrl").value.trim() || DEFAULT_INDERES;
-  st.worker = workerBase(st.worker); localStorage.setItem("worker", st.worker); localStorage.removeItem("chartPat"); chartPat = -1; localStorage.setItem("inderes", st.inderes);
+  st.worker = workerBase(st.worker); localStorage.setItem("worker", st.worker); localStorage.removeItem("chartPat"); localStorage.removeItem("chartPatOk"); chartPat = -1; localStorage.setItem("inderes", st.inderes);
   document.querySelectorAll("#holdingEditor input").forEach(inp => { const h = st.edit[inp.dataset.i]; const k = inp.dataset.k;
     h[k] = k==="s" ? inp.value.trim().toUpperCase() : parseFloat(inp.value.replace(",",".")) || 0; });
   st.edit.forEach(h=>{ if (h.s) h.s = fixSym(h.s); });
