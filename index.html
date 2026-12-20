@@ -105,6 +105,12 @@ a{color:var(--accent)}
         <input id="inderesUrl" inputmode="url" autocapitalize="off"></div>
     </div>
     <div class="card">
+      <h2>Synkronointi laitteiden välillä</h2>
+      <div class="field"><label>Synkronointiavain (sama salasanamainen teksti kaikkiin laitteisiin, vähintään 8 merkkiä)</label>
+        <input id="syncKey" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="esim. oma-salkku-2026-x7"></div>
+      <div class="small mute" id="syncStatus">Kun avain on asetettu, osakelista tallentuu Workeriin ja päivittyy muihin laitteisiin automaattisesti.</div>
+    </div>
+    <div class="card">
       <h2>Omat osakkeet</h2>
       <div class="field"><label>Hae osaketta nimellä (esim. Sampo, Nokia, Apple)</label>
         <input id="searchInput" placeholder="Hae…" autocapitalize="off"></div>
@@ -115,7 +121,7 @@ a{color:var(--accent)}
       <div class="small mute" style="margin-top:8px">Hankintahinta on osakekohtainen keskihinta osakkeen omassa valuutassa (Helsinki €, USA $). Helsingin osakkeiden tunnus päättyy .HE, esim. SAMPO.HE.</div>
     </div>
     <button class="primary" id="saveBtn" style="width:100%">Tallenna</button>
-    <div class="foot">Tiedot tallentuvat vain tähän puhelimeen.</div>
+    <div class="foot" id="storeNote">Tiedot tallentuvat vain tähän laitteeseen, ellei synkronointiavainta ole asetettu.</div>
   </section>
 
   <div class="foot" id="footNote">Kurssit: Yahoo Finance, viive voi olla muutamia minuutteja. Suunta on laskelma toteutuneesta kurssikehityksestä, ei ennuste eikä sijoitusneuvontaa.</div>
@@ -176,6 +182,7 @@ const st = {
   worker: localStorage.getItem("worker") || "",
   inderes: localStorage.getItem("inderes") || DEFAULT_INDERES,
   holdings: JSON.parse(localStorage.getItem("holdings") || "null") || DEMO,
+  syncKey: localStorage.getItem("syncKey") || "",
   quotes: {},   // s -> {price, prev, cur, name, series}
   fx: { USD: null },
   view: "home",
@@ -346,6 +353,49 @@ function trend(q) {
 }
 const toEur = (v, cur) => cur==="EUR" ? v : cur==="USD" && st.fx.USD ? v/st.fx.USD : cur==="USD" ? null : v;
 
+// ---------- Synkronointi ----------
+// Osakelista tallennetaan Workerin KV-tilaan synkronointiavaimen alle. Uudempi muutos voittaa.
+const syncOn = () => !!(st.worker && st.syncKey.length >= 8);
+function setSyncStatus(t, err) { const e = $("syncStatus"); if (e) { e.textContent = t; e.style.color = err ? "var(--down, #e5484d)" : ""; } }
+async function syncFetch(opts = {}) {
+  const r = await fetch(workerBase(st.worker) + "/sync", { cache: "no-store", ...opts,
+    headers: { "X-Sync-Key": st.syncKey, ...(opts.body ? { "Content-Type": "application/json" } : {}) } });
+  let j = null; try { j = await r.json(); } catch(e) {}
+  if (!r.ok) throw new Error(j?.error || (r.status === 404 ? "Workerissa ei ole synkronointia (päivitä worker.js)" : "HTTP " + r.status));
+  return j;
+}
+function applyHoldings(hs, t) {
+  if (hs && hs.length) { st.holdings = hs; localStorage.setItem("holdings", JSON.stringify(hs)); }
+  else { localStorage.removeItem("holdings"); st.holdings = DEMO; }
+  localStorage.setItem("holdingsT", String(t || Date.now()));
+}
+async function pushHoldings() {
+  if (!syncOn()) return;
+  const hs = localStorage.getItem("holdings") ? st.holdings : [];
+  try {
+    await syncFetch({ method: "PUT", body: JSON.stringify({ holdings: hs, t: +localStorage.getItem("holdingsT") || Date.now() }) });
+    localStorage.removeItem("syncDirty"); st.syncErr = ""; setSyncStatus("Synkronoitu " + new Date().toLocaleTimeString("fi-FI",{hour:"2-digit",minute:"2-digit"}));
+  } catch(e) { localStorage.setItem("syncDirty", "1"); st.syncErr = "Osakelistan synkronointi epäonnistui: " + esc(e.message); showBanner("Osakelistan synkronointi epäonnistui: " + esc(e.message), true); }
+}
+let pulling = false;
+async function pullHoldings() {
+  if (!syncOn() || pulling || st.view === "settings") return false;
+  pulling = true;
+  try {
+    if (localStorage.getItem("syncDirty")) await pushHoldings();
+    const d = await syncFetch(); st.syncErr = "";
+    const localT = +localStorage.getItem("holdingsT") || 0;
+    if (d && d.t > localT && Array.isArray(d.holdings)) {
+      const before = JSON.stringify(localStorage.getItem("holdings") ? st.holdings : []);
+      applyHoldings(d.holdings, d.t);
+      return JSON.stringify(d.holdings) !== before;
+    }
+    if ((!d || !d.t) && localStorage.getItem("holdings")) await pushHoldings(); // ensimmäinen laite: lähetetään oma lista
+    return false;
+  } catch(e) { st.syncErr = "Osakelistan synkronointi epäonnistui: " + esc(e.message); showBanner(st.syncErr, true); return false; }
+  finally { pulling = false; }
+}
+
 // ---------- Päivitys ----------
 let busy = false;
 async function refresh() {
@@ -363,7 +413,7 @@ async function refresh() {
     await Promise.all(jobs);
     if (demoMode()) showBanner("Esimerkkidata. Lisää <b>Asetuksiin</b> Cloudflare Workerin osoite ja omat osakkeesi, niin näet oikeat kurssit.");
     else if (errors.length) showBanner("Osaa kursseista ei saatu: "+esc(errors.join(", ")), true);
-    else showBanner("");
+    else showBanner(st.syncErr || "", !!st.syncErr);
     $("updated").textContent = new Date().toLocaleTimeString("fi-FI",{hour:"2-digit",minute:"2-digit"});
     renderHome();
   } finally { busy = false; $("refreshBtn").style.opacity = 1; }
@@ -537,7 +587,7 @@ function renderEditor() {
   document.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { st.edit.splice(+b.dataset.del,1); renderEditor(); });
 }
 function openSettings() {
-  $("workerUrl").value = st.worker; $("inderesUrl").value = st.inderes;
+  $("workerUrl").value = st.worker; $("inderesUrl").value = st.inderes; $("syncKey").value = st.syncKey;
   st.edit = (localStorage.getItem("holdings") ? st.holdings : []).map(h=>({...h}));
   renderEditor(); show("settings","Asetukset");
 }
@@ -586,9 +636,18 @@ $("saveBtn").onclick = () => {
     h[k] = k==="s" ? inp.value.trim().toUpperCase() : parseFloat(inp.value.replace(",",".")) || 0; });
   st.edit.forEach(h=>{ if (h.s) h.s = fixSym(h.s); });
   const hs = st.edit.filter(h=>h.s);
-  if (hs.length) { st.holdings = hs; localStorage.setItem("holdings", JSON.stringify(hs)); }
-  else { localStorage.removeItem("holdings"); st.holdings = DEMO; }
-  st.quotes = {}; show("home"); refresh();
+  const keyChanged = $("syncKey").value.trim() !== st.syncKey;
+  st.syncKey = $("syncKey").value.trim(); localStorage.setItem("syncKey", st.syncKey);
+  const before = JSON.stringify(localStorage.getItem("holdings") ? st.holdings : []);
+  const changed = JSON.stringify(hs) !== before;
+  if (changed || !localStorage.getItem("holdingsT")) applyHoldings(hs);
+  st.quotes = {}; show("home");
+  (async () => {
+    // Uusi avain tällä laitteella: haetaan ensin muualla tallennettu lista, ellei osakkeita juuri muutettu.
+    if (keyChanged && !changed) { localStorage.setItem("holdingsT", "0"); await pullHoldings(); }
+    else if (changed || keyChanged) await pushHoldings();
+    refresh();
+  })();
 };
 
 // ---------- Navigointi ----------
@@ -607,8 +666,9 @@ history.replaceState({view:"home"}, "");
 
 // Päivitys 20 sekunnin välein, kun sovellus on näkyvissä.
 setInterval(() => { if (document.visibilityState==="visible" && st.view!=="settings") refresh(); }, 20000);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState==="visible") refresh(); });
-refresh();
+document.addEventListener("visibilitychange", async () => { if (document.visibilityState==="visible") { if (await pullHoldings()) st.quotes = {}; refresh(); } });
+setInterval(async () => { if (document.visibilityState==="visible" && await pullHoldings()) { st.quotes = {}; refresh(); } }, 60000);
+(async () => { if (await pullHoldings()) st.quotes = {}; refresh(); })();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
 </body>

@@ -20,6 +20,20 @@ Jos Worker on jo tehty ja `…/summary?s=SAMPO.HE` toimii, voit silti päivittä
 2. Poista vanha koodi, liitä tilalle `worker.js`:n sisältö ja paina **Deploy**.
 3. Kokeile selaimessa: `https://<workerisi-osoite>/chart?s=SAMPO.HE` ja `https://<workerisi-osoite>/search?q=sampo`.
 
+## A2. Osakelistan synkronointi (PC ja puhelin)
+
+Jotta yhdellä laitteella tehdyt muutokset osakelistaan näkyvät muillakin, Worker tallentaa listan Cloudflaren KV-tilaan.
+
+1. Päivitä Workerin koodi uusimpaan `worker.js`:ään (kohta A).
+2. Cloudflaressa **Storage & Databases → KV → Create** (tai **Create namespace**), nimeksi esim. `salkku`.
+3. Avaa oma Workerisi → **Settings → Bindings → Add → KV namespace**. Variable name `SALKKU` (isoilla kirjaimilla), namespace edellä luotu `salkku`. Tallenna / **Deploy**.
+4. Tarkista: `https://<workerisi-osoite>/` näyttää `"sync":true`.
+5. Sovelluksessa ⚙ → **Synkronointiavain**: keksi vähintään 8 merkin salasanamainen teksti ja kirjoita **sama** avain jokaiseen laitteeseen. Paina **Tallenna**.
+   - Tee tämä ensin laitteella, jossa on ajantasainen osakelista. Sen lista tallentuu Workeriin.
+   - Kun avain lisätään toiselle laitteelle, se hakee listan Workerista ja korvaa omansa.
+
+Tämän jälkeen muutokset siirtyvät automaattisesti: sovellus hakee listan avautuessaan ja minuutin välein. Jos kaksi laitetta muuttaa listaa samaan aikaan, viimeisin tallennus jää voimaan. Avain toimii salasanana: kuka tahansa avaimen ja Workerin osoitteen tietävä näkee listan, joten älä käytä liian helppoa avainta.
+
 ## B. GitHub Pages
 
 1. Avaa repository github.com/vmoviitanen-gif/Salkku.
